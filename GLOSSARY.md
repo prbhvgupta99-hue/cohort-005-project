@@ -92,3 +92,24 @@ A Refund where the money couldn't be sent. The Refund Request stays approved, be
 **Watch Limit**:
 The amount of Watched time on a course past which a Student can no longer get a Refund, because they've had the course.
 _Avoid_: Watch cap, Viewing threshold
+
+### Lesson discussion
+
+**Comment**:
+Anything a person posts under a lesson. It is either a Question or a Reply.
+
+**Question**:
+A top-level Comment on a lesson, usually for the course's Instructor. Not a question in a quiz.
+_Avoid_: Thread, Post
+
+**Reply**:
+A Comment that answers a Question. Replies don't have Replies of their own.
+_Avoid_: Answer, Response
+
+### Notifications
+
+**Notification**:
+A message Cadence shows one person inside the app about something that happened that concerns them.
+_Avoid_: Alert, Message, Activity
+
+Nobody gets a Notification about something they did themselves.
