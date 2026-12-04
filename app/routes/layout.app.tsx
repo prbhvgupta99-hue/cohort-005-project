@@ -1,8 +1,20 @@
-import { Outlet } from "react-router";
+import { Outlet, useSearchParams } from "react-router";
 import type { Route } from "./+types/layout.app";
 import { Sidebar } from "~/components/sidebar";
 import { DevUI } from "~/components/dev-ui";
 import { Toaster } from "sonner";
+// PROTOTYPE: Notifications UI variants
+import { PrototypeSwitcher } from "~/components/prototype-switcher";
+import {
+  NOTIFICATION_VARIANTS,
+  buildMockFeed,
+  useNotificationsPrototype,
+  VariantABell,
+  VariantBNavItem,
+  VariantCHeader,
+  PrototypeStatePanel,
+  type PrototypeNotificationContext,
+} from "~/components/notifications-prototype";
 import { getCurrentUserId, getDevCountry } from "~/lib/session";
 import { getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
 import { eq, and, or, sql, desc } from "drizzle-orm";
@@ -171,6 +183,23 @@ function getRecentlyProgressedCourses(userId: number, limit: number = 3) {
     .all();
 }
 
+// PROTOTYPE: one real course + lesson so mock Notifications link somewhere real
+function getPrototypeNotificationContext(): PrototypeNotificationContext | null {
+  const row = db
+    .select({
+      courseSlug: courses.slug,
+      courseTitle: courses.title,
+      lessonId: lessons.id,
+      lessonTitle: lessons.title,
+    })
+    .from(lessons)
+    .innerJoin(modules, eq(lessons.moduleId, modules.id))
+    .innerJoin(courses, eq(modules.courseId, courses.id))
+    .limit(1)
+    .get();
+  return row ?? null;
+}
+
 export async function loader({ request }: Route.LoaderArgs) {
   const users = getAllUsers();
   const currentUserId = await getCurrentUserId(request);
@@ -213,6 +242,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     countryTierInfo,
     countries: COUNTRIES,
     isTeamAdmin: currentUserId ? isTeamAdmin(currentUserId) : false,
+    prototypeNotificationContext: getPrototypeNotificationContext(),
   };
 }
 
@@ -225,7 +255,19 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     countryTierInfo,
     countries,
     isTeamAdmin: userIsTeamAdmin,
+    prototypeNotificationContext,
   } = loaderData;
+
+  // PROTOTYPE: Notifications variants
+  const [searchParams] = useSearchParams();
+  const variant = searchParams.get("variant") ?? "A";
+  const notifications = useNotificationsPrototype(
+    buildMockFeed(
+      currentUser?.role ?? null,
+      userIsTeamAdmin,
+      prototypeNotificationContext
+    )
+  );
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -233,10 +275,33 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
         currentUser={currentUser}
         recentCourses={recentCourses}
         isTeamAdmin={userIsTeamAdmin}
+        headerSlot={
+          variant === "A" && currentUser ? (
+            <VariantABell state={notifications} />
+          ) : null
+        }
+        navSlot={
+          variant === "B" && currentUser ? (
+            <VariantBNavItem state={notifications} />
+          ) : null
+        }
       />
       <main className="flex-1 overflow-y-auto">
-        <Outlet />
+        {variant === "C" && currentUser && (
+          <VariantCHeader state={notifications} />
+        )}
+        <Outlet context={{ notifications }} />
       </main>
+      <PrototypeStatePanel
+        variant={variant}
+        viewer={
+          currentUser
+            ? `${currentUser.name} (${currentUser.role}${userIsTeamAdmin ? ", team admin" : ""})`
+            : "none"
+        }
+        state={notifications}
+      />
+      <PrototypeSwitcher variants={NOTIFICATION_VARIANTS} />
       <DevUI
         users={users}
         currentUser={currentUser}
