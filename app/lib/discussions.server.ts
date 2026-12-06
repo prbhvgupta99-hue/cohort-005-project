@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
+import { marked, type Token } from "marked";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import * as schema from "~/db/schema";
-import { comments, courses, lessons, modules } from "~/db/schema";
+import { comments, courses, lessons, modules, users } from "~/db/schema";
 import { MIN_COMMENT_LENGTH, MAX_COMMENT_LENGTH } from "~/lib/comments";
+import type { Notification } from "~/lib/notifications.server";
 
 // ─── Discussions ───
 // Comments on a lesson: Discussion Questions (top level) and Discussion
@@ -27,6 +29,7 @@ export function getCourseForLesson(db: Db, lessonId: number) {
       courseTitle: courses.title,
       courseSlug: courses.slug,
       instructorId: courses.instructorId,
+      lessonTitle: lessons.title,
     })
     .from(lessons)
     .innerJoin(modules, eq(lessons.moduleId, modules.id))
@@ -48,8 +51,17 @@ function assertValidBody(body: string) {
   return trimmed;
 }
 
+function getPerson(db: Db, userId: number) {
+  return db
+    .select({ id: users.id, name: users.name, email: users.email })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+}
+
 /**
- * Posts a Discussion Question (parentId null) or a Discussion Reply under one.
+ * Posts a Discussion Question (parentId null) or a Discussion Reply under one,
+ * and returns the Notifications it causes for the caller to send once saved.
  */
 export function createComment(
   db: Db,
@@ -65,8 +77,8 @@ export function createComment(
     throw new Error("Lesson not found");
   }
 
+  const parent = parentId === null ? null : getCommentById(db, parentId);
   if (parentId !== null) {
-    const parent = getCommentById(db, parentId);
     if (!parent) {
       throw new Error("Parent comment not found");
     }
@@ -78,11 +90,33 @@ export function createComment(
     }
   }
 
-  return db
+  const comment = db
     .insert(comments)
     .values({ userId: authorId, lessonId, parentId, body: trimmed })
     .returning()
     .get();
+
+  const recipientId = parent ? parent.userId : course.instructorId;
+  const author = getPerson(db, authorId);
+  const recipient = getPerson(db, recipientId);
+  const notifications: Notification[] = [];
+
+  if (author && recipient && recipient.id !== author.id) {
+    const data = {
+      courseTitle: course.courseTitle,
+      lessonTitle: course.lessonTitle,
+      excerpt: toExcerpt(trimmed),
+      url: `/courses/${course.courseSlug}/lessons/${lessonId}`,
+    };
+    notifications.push({
+      workflow: parent ? "discussion-reply" : "new-discussion-question",
+      recipient,
+      actor: { id: author.id, name: author.name },
+      data,
+    });
+  }
+
+  return { comment, notifications };
 }
 
 export function updateComment(
@@ -135,4 +169,50 @@ export function deleteComment(
     .where(eq(comments.id, commentId))
     .returning()
     .get();
+}
+
+const EXCERPT_LENGTH = 140;
+
+/**
+ * About 140 characters of a comment as plain text: markdown syntax removed,
+ * whitespace collapsed, cut at a word boundary with an ellipsis.
+ */
+function toExcerpt(markdown: string) {
+  const text = plainText(marked.lexer(markdown)).replace(/\s+/g, " ").trim();
+  if (text.length <= EXCERPT_LENGTH) return text;
+
+  const cut = text.slice(0, EXCERPT_LENGTH);
+  const lastSpace = cut.lastIndexOf(" ");
+  const head = lastSpace > 0 ? cut.slice(0, lastSpace) : cut.slice(0, -1);
+  return `${head.replace(/[\s.,;:!?]+$/, "")}…`;
+}
+
+// Block tokens are separated by a space; inline tokens keep their own spacing.
+const BLOCK_TOKENS = new Set([
+  "heading",
+  "paragraph",
+  "code",
+  "blockquote",
+  "list_item",
+  "table",
+  "space",
+  "hr",
+]);
+
+function plainText(tokens: Token[]): string {
+  return tokens
+    .map((token) => {
+      const text = tokenText(token);
+      return BLOCK_TOKENS.has(token.type) ? ` ${text} ` : text;
+    })
+    .join("");
+}
+
+function tokenText(token: Token): string {
+  // Raw HTML is shown as literal text in comments, but is noise here.
+  if (token.type === "html") return " ";
+  if (token.type === "list") return plainText(token.items);
+  if ("tokens" in token && token.tokens) return plainText(token.tokens);
+  if ("text" in token && typeof token.text === "string") return token.text;
+  return "";
 }
