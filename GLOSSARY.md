@@ -112,3 +112,11 @@ _Avoid_: Alert, Message, Activity
 **Notification Feed**:
 The place inside Cadence where a person sees their Notifications.
 _Avoid_: Inbox, Activity feed
+
+**Actor**:
+The person whose action caused a Notification. Nobody gets a Notification about their own action, except a confirmation of it (such as "Refund Request received").
+_Avoid_: Sender, Author
+
+**Channel**:
+A way a Notification reaches a person: the Notification Feed or email.
+_Avoid_: Medium, Transport
