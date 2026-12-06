@@ -66,11 +66,7 @@ describe("claimSeat", () => {
     buyTeamLicence();
     const student = addStudent("Sam");
 
-    const result = claimSeat(db, {
-      code: "SEAT-1",
-      studentId: student.id,
-      country: "GB",
-    });
+    const result = claimSeat(db, "SEAT-1", student.id, "GB");
 
     expect(result).toMatchObject({
       ok: true,
@@ -82,11 +78,7 @@ describe("claimSeat", () => {
     const { teamAdmin, purchase } = buyTeamLicence();
     const student = addStudent("Sam");
 
-    const result = claimSeat(db, {
-      code: "SEAT-1",
-      studentId: student.id,
-      country: "GB",
-    });
+    const result = claimSeat(db, "SEAT-1", student.id, "GB");
 
     expect(result.ok && result.notifications).toEqual([
       {
@@ -109,11 +101,7 @@ describe("claimSeat", () => {
   it("does not notify the buyer when they claim a Seat themselves", () => {
     const { teamAdmin } = buyTeamLicence();
 
-    const result = claimSeat(db, {
-      code: "SEAT-1",
-      studentId: teamAdmin.id,
-      country: "GB",
-    });
+    const result = claimSeat(db, "SEAT-1", teamAdmin.id, "GB");
 
     expect(result).toMatchObject({ ok: true, notifications: [] });
   });
@@ -125,11 +113,7 @@ describe("claimSeat", () => {
       .run();
     const student = addStudent("Sam");
 
-    const result = claimSeat(db, {
-      code: "SEAT-1",
-      studentId: student.id,
-      country: "GB",
-    });
+    const result = claimSeat(db, "SEAT-1", student.id, "GB");
 
     expect(result).toEqual({ ok: false, error: SEAT_ON_HOLD });
     expect(isEnrolled(student.id)).toBe(false);
@@ -151,11 +135,7 @@ describe("claimSeat", () => {
       .run();
     const student = addStudent("Sam");
 
-    const result = claimSeat(db, {
-      code: "SEAT-1",
-      studentId: student.id,
-      country: "GB",
-    });
+    const result = claimSeat(db, "SEAT-1", student.id, "GB");
 
     expect(result).toEqual({ ok: false, error: SEAT_REFUNDED });
     expect(isEnrolled(student.id)).toBe(false);
@@ -165,17 +145,13 @@ describe("claimSeat", () => {
     buyTeamLicence();
     const first = addStudent("Sam");
     const second = addStudent("Alex");
-    claimSeat(db, { code: "SEAT-1", studentId: first.id, country: "GB" });
+    claimSeat(db, "SEAT-1", first.id, "GB");
 
-    const result = claimSeat(db, {
-      code: "SEAT-1",
-      studentId: second.id,
-      country: "GB",
-    });
+    const result = claimSeat(db, "SEAT-1", second.id, "GB");
 
     expect(result).toEqual({
       ok: false,
-      error: "Coupon has already been redeemed",
+      error: "This Seat has already been claimed",
     });
     expect(isEnrolled(second.id)).toBe(false);
   });
@@ -187,11 +163,7 @@ describe("claimSeat", () => {
       .values({ userId: student.id, courseId: base.course.id })
       .run();
 
-    const result = claimSeat(db, {
-      code: "SEAT-1",
-      studentId: student.id,
-      country: "GB",
-    });
+    const result = claimSeat(db, "SEAT-1", student.id, "GB");
 
     expect(result).toEqual({
       ok: false,
@@ -199,7 +171,7 @@ describe("claimSeat", () => {
     });
     const second = addStudent("Alex");
     expect(
-      claimSeat(db, { code: "SEAT-1", studentId: second.id, country: "GB" })
+      claimSeat(db, "SEAT-1", second.id, "GB")
     ).toMatchObject({ ok: true });
   });
 
@@ -207,16 +179,12 @@ describe("claimSeat", () => {
     buyTeamLicence("GB");
     const student = addStudent("Sam");
 
-    const result = claimSeat(db, {
-      code: "SEAT-1",
-      studentId: student.id,
-      country: "IN",
-    });
+    const result = claimSeat(db, "SEAT-1", student.id, "IN");
 
     expect(result).toEqual({
       ok: false,
       error:
-        "This coupon can only be redeemed from the same country as the purchaser",
+        "This Seat can only be claimed from the same country as the purchaser",
     });
     expect(isEnrolled(student.id)).toBe(false);
   });
@@ -225,7 +193,7 @@ describe("claimSeat", () => {
     const student = addStudent("Sam");
 
     expect(
-      claimSeat(db, { code: "NOPE", studentId: student.id, country: "GB" })
-    ).toEqual({ ok: false, error: "Coupon not found" });
+      claimSeat(db, "NOPE", student.id, "GB")
+    ).toEqual({ ok: false, error: "Seat not found" });
   });
 });

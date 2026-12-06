@@ -23,7 +23,11 @@ import {
   REFUND_WINDOW_DAYS,
   type RuleBreak,
 } from "~/lib/refund-rules";
-import type { Notification } from "~/lib/notifications.server";
+import {
+  toActor,
+  toPerson,
+  type Notification,
+} from "~/lib/notifications.server";
 
 // ─── Refunds ───
 // Everything about Refund Requests: whether a Purchase may be refunded, raising
@@ -88,6 +92,11 @@ export type PurchaseKind = "individual_purchase" | "team_licence";
 
 function kindOf(seats: Seat[]): PurchaseKind {
   return seats.length > 0 ? "team_licence" : "individual_purchase";
+}
+
+/** Where a refund Notification sends the buyer: the page they refund from. */
+function refundUrl(kind: PurchaseKind, courseSlug: string): string {
+  return kind === "team_licence" ? "/team" : `/courses/${courseSlug}`;
 }
 
 function getRefundRequestWithStatus(
@@ -400,13 +409,13 @@ export function raiseRefundRequest(
     notifications: [
       {
         workflow: "refund-request-received",
-        recipient: { id: buyer.id, name: buyer.name, email: buyer.email },
-        actor: { id: buyer.id, name: buyer.name },
+        recipient: toPerson(buyer),
+        actor: toActor(buyer),
         data: {
           courseTitle: course.title,
           purchaseKind: kind,
           amount: purchase.amountPaid,
-          url: kind === "team_licence" ? "/team" : `/courses/${course.slug}`,
+          url: refundUrl(kind, course.slug),
         },
       },
       ...newRefundRequestNotifications(db, buyer, course.title, purchase),
@@ -434,8 +443,8 @@ function newRefundRequestNotifications(
 
   return platformAdmins.map((admin) => ({
     workflow: "new-refund-request",
-    recipient: { id: admin.id, name: admin.name, email: admin.email },
-    actor: { id: buyer.id, name: buyer.name },
+    recipient: toPerson(admin),
+    actor: toActor(buyer),
     data: {
       courseTitle,
       buyerName: buyer.name,
@@ -605,7 +614,13 @@ export function listTeamLicences(db: Queryable, buyerId: number, now: Date) {
 
 // ─── Deciding a Refund Request ───
 
-export type RefundDecision = "approved" | "declined";
+export type RefundDecision = RefundStatus.Approved | RefundStatus.Declined;
+
+/** How a decision reads in a Notification's data, which Knock templates use. */
+const DECISION_IN_NOTIFICATION = {
+  [RefundStatus.Approved]: "approved",
+  [RefundStatus.Declined]: "declined",
+} as const satisfies Record<RefundDecision, string>;
 
 export type DecisionResult =
   | { ok: true; notifications: Notification[] }
@@ -720,16 +735,14 @@ export function approveRefundRequest(
 
     return {
       ok: true,
-      notifications: [
-        buildDecidedNotification(
-          tx,
-          purchase,
-          kindOf(seats),
-          "approved",
-          note,
-          platformAdminId
-        ),
-      ],
+      notifications: decidedNotifications(
+        tx,
+        purchase,
+        kindOf(seats),
+        RefundStatus.Approved,
+        note,
+        platformAdminId
+      ),
     };
   });
 }
@@ -772,32 +785,33 @@ export function declineRefundRequest(
 
     return {
       ok: true,
-      notifications: [
-        buildDecidedNotification(
-          tx,
-          found.purchase,
-          kindOf(getSeats(tx, found.purchase.id)),
-          "declined",
-          trimmedNote,
-          platformAdminId
-        ),
-      ],
+      notifications: decidedNotifications(
+        tx,
+        found.purchase,
+        kindOf(getSeats(tx, found.purchase.id)),
+        RefundStatus.Declined,
+        trimmedNote,
+        platformAdminId
+      ),
     };
   });
 }
 
 /**
  * The Notification the buyer gets once their Refund Request is decided. Only
- * the buyer hears: Students on a Team Licence's Claimed Seats are not told.
+ * the buyer hears: Students on a Team Licence's Claimed Seats are not told,
+ * and a Platform Admin who decides their own Refund Request hears nothing.
  */
-function buildDecidedNotification(
+function decidedNotifications(
   db: Queryable,
   purchase: Purchase,
   kind: PurchaseKind,
   decision: RefundDecision,
   note: string | null,
   platformAdminId: number
-): Notification {
+): Notification[] {
+  if (purchase.userId === platformAdminId) return [];
+
   const buyer = db
     .select()
     .from(users)
@@ -819,17 +833,19 @@ function buildDecidedNotification(
     throw new Error(`Refund Request on Purchase ${purchase.id} is missing a row.`);
   }
 
-  return {
-    workflow: "refund-request-decided",
-    recipient: { id: buyer.id, name: buyer.name, email: buyer.email },
-    actor: { id: platformAdmin.id, name: platformAdmin.name },
-    data: {
-      courseTitle: course.title,
-      purchaseKind: kind,
-      decision,
-      amount: purchase.amountPaid,
-      note,
-      url: kind === "team_licence" ? "/team" : `/courses/${course.slug}`,
+  return [
+    {
+      workflow: "refund-request-decided",
+      recipient: toPerson(buyer),
+      actor: toActor(platformAdmin),
+      data: {
+        courseTitle: course.title,
+        purchaseKind: kind,
+        decision: DECISION_IN_NOTIFICATION[decision],
+        amount: purchase.amountPaid,
+        note,
+        url: refundUrl(kind, course.slug),
+      },
     },
-  };
+  ];
 }

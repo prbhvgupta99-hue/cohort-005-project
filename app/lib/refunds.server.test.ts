@@ -502,6 +502,15 @@ describe("approving a Refund Request", () => {
     ]);
   });
 
+  it("notifies nobody when a Platform Admin approves their own Refund Request", () => {
+    const purchase = buyForSelf(platformAdmin.id);
+    const id = raise(purchase.id, platformAdmin.id);
+
+    const result = approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+
+    expect(result).toEqual({ ok: true, notifications: [] });
+  });
+
   it("notifies only the Team Admin when a Team Licence is refunded", () => {
     const priya = addLearner("Priya");
     const { purchase } = buySeats(priya.id, 2);
@@ -591,6 +600,21 @@ describe("declining a Refund Request", () => {
 
     if (!result.ok) throw new Error(result.error);
     expect(result.notifications.map((n) => n.recipient.id)).toEqual([priya.id]);
+  });
+
+  it("notifies nobody when a Platform Admin declines their own Refund Request", () => {
+    const purchase = buyForSelf(platformAdmin.id);
+    const id = raise(purchase.id, platformAdmin.id);
+
+    const result = declineRefundRequest(
+      db,
+      id,
+      platformAdmin.id,
+      "Testing the flow.",
+      NOW
+    );
+
+    expect(result).toEqual({ ok: true, notifications: [] });
   });
 
   it("frees a Team Licence's Seats again", () => {

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { APIError, Knock, signUserToken } from "@knocklabs/node";
-import type { PurchaseKind, RefundDecision } from "~/lib/refunds.server";
+import type { PurchaseKind } from "~/lib/refunds.server";
 
 // ─── Notifications ───
 // The only module that talks to Knock's server SDK (docs/adr/0013). Domain
@@ -19,13 +19,25 @@ import type { PurchaseKind, RefundDecision } from "~/lib/refunds.server";
 export type Person = { id: number; name: string; email: string };
 export type Actor = { id: number; name: string };
 
+/** A user row as a Notification's recipient. */
+export function toPerson(user: Person): Person {
+  return { id: user.id, name: user.name, email: user.email };
+}
+
+/** A user row as a Notification's Actor. */
+export function toActor(user: Actor): Actor {
+  return { id: user.id, name: user.name };
+}
+
 /**
  * One member per Knock workflow, keyed by the workflow key. `data` is what
  * the workflow's templates may use; `url` is an app-relative path the feed
  * navigates to and the email turns into an absolute link.
  *
  * To add a workflow: add a member here, create the workflow in Knock with the
- * same key, and return the Notification from the domain function.
+ * same key (docs/knock-setup.md), give it an entry in `EMAIL_ROWS` in
+ * notification-preferences.ts (the type checker insists), and return the
+ * Notification from the domain function.
  */
 type NotificationData = {
   "refund-request-received": {
@@ -49,7 +61,8 @@ type NotificationData = {
   "refund-request-decided": {
     courseTitle: string;
     purchaseKind: PurchaseKind;
-    decision: RefundDecision;
+    /** The Knock templates branch on these strings. */
+    decision: "approved" | "declined";
     amount: number;
     note: string | null;
     url: string;
@@ -86,7 +99,7 @@ const CONFIRMATION_WORKFLOWS: ReadonlySet<Workflow> = new Set([
   "refund-request-received",
 ]);
 
-/** The only place a Knock recipient id is built. */
+/** The only place a Knock user id is built, for a recipient or an Actor. */
 export function toRecipientId(userId: number): string {
   return String(userId);
 }
