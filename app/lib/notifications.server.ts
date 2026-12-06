@@ -34,6 +34,16 @@ type NotificationData = {
     amount: number;
     url: string;
   };
+  "new-discussion-question": DiscussionNotificationData;
+  "discussion-reply": DiscussionNotificationData;
+};
+
+/** `excerpt` is about 140 characters of the comment as plain text. */
+type DiscussionNotificationData = {
+  courseTitle: string;
+  lessonTitle: string;
+  excerpt: string;
+  url: string;
 };
 
 export type Workflow = keyof NotificationData;

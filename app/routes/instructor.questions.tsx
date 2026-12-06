@@ -19,6 +19,7 @@ import {
   getCourseForLesson,
 } from "~/lib/discussions.server";
 import { parseFormData } from "~/lib/validation";
+import { notify, type Notification } from "~/lib/notifications.server";
 import { db } from "~/db";
 import {
   comments,
@@ -152,20 +153,25 @@ export async function action({ request }: Route.ActionArgs) {
   // instructor, or an admin.
   const access = await requireStaff(request, course.courseId);
 
+  let notifications: Notification[];
   try {
-    createComment(
+    ({ notifications } = createComment(
       db,
       access.userId!,
       question.lessonId,
       question.id,
       parsed.data.body
-    );
+    ));
   } catch (error) {
     if (error instanceof Error) {
       return { ok: false, error: error.message };
     }
     throw error;
   }
+
+  // The Discussion Reply is saved by now; notify never throws, so a Knock
+  // failure can't undo the post.
+  await notify(notifications);
 
   return { ok: true };
 }
