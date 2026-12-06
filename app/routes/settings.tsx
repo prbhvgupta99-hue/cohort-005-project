@@ -1,5 +1,6 @@
 import { useRef, useEffect } from "react";
-import { useFetcher } from "react-router";
+import { useFetcher, useRouteLoaderData } from "react-router";
+import type { loader as appLayoutLoader } from "./layout.app";
 import { toast } from "sonner";
 import { z } from "zod";
 import type { Route } from "./+types/settings";
@@ -12,6 +13,10 @@ import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
 import { UserRole, RefundStatus, users } from "~/db/schema";
 import { AlertTriangle } from "lucide-react";
+import {
+  NotificationPreferencesCard,
+  NotificationsNotConfiguredCard,
+} from "~/components/notification-preferences";
 import { data, isRouteErrorResponse, Link } from "react-router";
 import { db } from "~/db";
 import { eq } from "drizzle-orm";
@@ -103,6 +108,10 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
     (refundRequest) => refundRequest.status === RefundStatus.Open
   ).length;
   const fetcher = useFetcher();
+  // The app layout mounts Knock's provider only when it has feed credentials.
+  const notificationsConfigured = !!useRouteLoaderData<typeof appLayoutLoader>(
+    "routes/layout.app"
+  )?.feedCredentials;
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -187,6 +196,12 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
           </fetcher.Form>
         </CardContent>
       </Card>
+
+      {notificationsConfigured ? (
+        <NotificationPreferencesCard role={user.role} />
+      ) : (
+        <NotificationsNotConfiguredCard />
+      )}
 
       {refundRequests.length > 0 && (
         <Card className="mt-8 max-w-md">
