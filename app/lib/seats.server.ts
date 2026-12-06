@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { coupons, enrollments, purchases } from "~/db/schema";
+import { coupons, courses, enrollments, purchases, users } from "~/db/schema";
+import type { Notification } from "~/lib/notifications.server";
 import { getSeatAvailability, type Db } from "~/lib/refunds.server";
 
 export const SEAT_ON_HOLD =
@@ -8,7 +9,11 @@ export const SEAT_REFUNDED =
   "This seat is no longer available. Ask the person who shared it with you.";
 
 export type ClaimSeatResult =
-  | { ok: true; enrollment: typeof enrollments.$inferSelect }
+  | {
+      ok: true;
+      enrollment: typeof enrollments.$inferSelect;
+      notifications: Notification[];
+    }
   | { ok: false; error: string };
 
 /**
@@ -16,6 +21,9 @@ export type ClaimSeatResult =
  * course. Refused when the Seat is unknown, already claimed, on hold or
  * refunded, when the Student is already enrolled, or when the Student is in a
  * different country from the Team Licence's buyer.
+ *
+ * A claim that works tells the Team Licence's buyer, unless they claimed the
+ * Seat themselves. Send the returned Notifications after the claim commits.
  */
 export function claimSeat(
   db: Db,
@@ -83,5 +91,49 @@ export function claimSeat(
     .returning()
     .get();
 
-  return { ok: true, enrollment };
+  return {
+    ok: true,
+    enrollment,
+    notifications: seatClaimedNotifications(db, {
+      buyerId: purchase?.userId,
+      teamLicencePurchaseId: seat.purchaseId,
+      studentId,
+      courseId: seat.courseId,
+    }),
+  };
+}
+
+function seatClaimedNotifications(
+  db: Db,
+  {
+    buyerId,
+    teamLicencePurchaseId,
+    studentId,
+    courseId,
+  }: {
+    buyerId: number | undefined;
+    teamLicencePurchaseId: number;
+    studentId: number;
+    courseId: number;
+  }
+): Notification[] {
+  if (buyerId === undefined || buyerId === studentId) return [];
+
+  const buyer = db.select().from(users).where(eq(users.id, buyerId)).get();
+  const student = db.select().from(users).where(eq(users.id, studentId)).get();
+  const course = db
+    .select()
+    .from(courses)
+    .where(eq(courses.id, courseId))
+    .get();
+  if (!buyer || !student || !course) return [];
+
+  return [
+    {
+      workflow: "seat-claimed",
+      recipient: { id: buyer.id, name: buyer.name, email: buyer.email },
+      actor: { id: student.id, name: student.name },
+      data: { courseTitle: course.title, teamLicencePurchaseId, url: "/team" },
+    },
+  ];
 }
