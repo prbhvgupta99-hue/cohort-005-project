@@ -15,6 +15,7 @@ import {
   videoWatchEvents,
   LessonProgressStatus,
   RefundStatus,
+  UserRole,
 } from "~/db/schema";
 import { formatPrice } from "~/lib/utils";
 import {
@@ -411,8 +412,40 @@ export function raiseRefundRequest(
           url: kind === "team_licence" ? "/team" : `/courses/${course.slug}`,
         },
       },
+      ...newRefundRequestNotifications(db, buyer, course.title, purchase),
     ],
   };
+}
+
+/**
+ * Tells every Platform Admin a Refund Request is waiting to be decided,
+ * except the buyer: nobody is notified about their own action.
+ */
+function newRefundRequestNotifications(
+  db: Queryable,
+  buyer: typeof users.$inferSelect,
+  courseTitle: string,
+  purchase: Purchase
+): Notification[] {
+  const platformAdmins = db
+    .select()
+    .from(users)
+    .where(eq(users.role, UserRole.Admin))
+    .orderBy(asc(users.id))
+    .all()
+    .filter((admin) => admin.id !== buyer.id);
+
+  return platformAdmins.map((admin) => ({
+    workflow: "new-refund-request",
+    recipient: { id: admin.id, name: admin.name, email: admin.email },
+    actor: { id: buyer.id, name: buyer.name },
+    data: {
+      courseTitle,
+      buyerName: buyer.name,
+      amount: purchase.amountPaid,
+      url: "/admin/refunds",
+    },
+  }));
 }
 
 // ─── Listing Refund Requests ───

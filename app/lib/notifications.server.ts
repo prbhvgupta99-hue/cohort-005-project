@@ -40,6 +40,12 @@ type NotificationData = {
     teamLicencePurchaseId: number;
     url: "/team";
   };
+  "new-refund-request": {
+    courseTitle: string;
+    buyerName: string;
+    amount: number;
+    url: "/admin/refunds";
+  };
 };
 
 export type Workflow = keyof NotificationData;

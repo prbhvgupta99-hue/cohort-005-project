@@ -172,7 +172,9 @@ describe("raising a Refund Request", () => {
     const result = raiseRefundRequest(db, purchase.id, base.user.id, "Nope.", NOW);
 
     if (!result.ok) throw new Error(result.error);
-    expect(result.notifications).toEqual([
+    expect(
+      result.notifications.filter((n) => n.workflow === "refund-request-received")
+    ).toEqual([
       {
         workflow: "refund-request-received",
         recipient: {
@@ -197,7 +199,9 @@ describe("raising a Refund Request", () => {
     const result = raiseRefundRequest(db, purchase.id, base.user.id, "Nope.", NOW);
 
     if (!result.ok) throw new Error(result.error);
-    expect(result.notifications).toMatchObject([
+    expect(
+      result.notifications.filter((n) => n.workflow === "refund-request-received")
+    ).toMatchObject([
       {
         workflow: "refund-request-received",
         recipient: { id: base.user.id },
@@ -207,6 +211,45 @@ describe("raising a Refund Request", () => {
           url: "/team",
         },
       },
+    ]);
+  });
+
+  it("tells every Platform Admin about the new Refund Request, with the buyer as the Actor", () => {
+    const secondAdmin = db
+      .insert(schema.users)
+      .values({ name: "Sam Admin", email: "sam@example.com", role: UserRole.Admin })
+      .returning()
+      .get();
+    const purchase = buyForSelf(base.user.id);
+
+    const result = raiseRefundRequest(db, purchase.id, base.user.id, "Nope.", NOW);
+
+    if (!result.ok) throw new Error(result.error);
+    expect(
+      result.notifications.filter((n) => n.workflow === "new-refund-request")
+    ).toEqual(
+      [platformAdmin, secondAdmin].map((admin) => ({
+        workflow: "new-refund-request",
+        recipient: { id: admin.id, name: admin.name, email: admin.email },
+        actor: { id: base.user.id, name: "Test User" },
+        data: {
+          courseTitle: "Test Course",
+          buyerName: "Test User",
+          amount: 7900,
+          url: "/admin/refunds",
+        },
+      }))
+    );
+  });
+
+  it("does not tell a Platform Admin about a Refund Request they raised themselves", () => {
+    const purchase = buyForSelf(platformAdmin.id);
+
+    const result = raiseRefundRequest(db, purchase.id, platformAdmin.id, "Nope.", NOW);
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.notifications.map((n) => n.workflow)).toEqual([
+      "refund-request-received",
     ]);
   });
 
