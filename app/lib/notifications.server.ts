@@ -34,6 +34,12 @@ type NotificationData = {
     amount: number;
     url: string;
   };
+  /** Feed only. Knock batches it per Team Licence (`teamLicencePurchaseId`). */
+  "seat-claimed": {
+    courseTitle: string;
+    teamLicencePurchaseId: number;
+    url: "/team";
+  };
 };
 
 export type Workflow = keyof NotificationData;
