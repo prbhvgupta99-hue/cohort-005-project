@@ -78,6 +78,46 @@ describe("claimSeat", () => {
     });
   });
 
+  it("notifies the Team Licence's buyer that a Seat was claimed, with the Student as the Actor", () => {
+    const { teamAdmin, purchase } = buyTeamLicence();
+    const student = addStudent("Sam");
+
+    const result = claimSeat(db, {
+      code: "SEAT-1",
+      studentId: student.id,
+      country: "GB",
+    });
+
+    expect(result.ok && result.notifications).toEqual([
+      {
+        workflow: "seat-claimed",
+        recipient: {
+          id: teamAdmin.id,
+          name: "Tara",
+          email: "tara@example.com",
+        },
+        actor: { id: student.id, name: "Sam" },
+        data: {
+          courseTitle: "Test Course",
+          teamLicencePurchaseId: purchase.id,
+          url: "/team",
+        },
+      },
+    ]);
+  });
+
+  it("does not notify the buyer when they claim a Seat themselves", () => {
+    const { teamAdmin } = buyTeamLicence();
+
+    const result = claimSeat(db, {
+      code: "SEAT-1",
+      studentId: teamAdmin.id,
+      country: "GB",
+    });
+
+    expect(result).toMatchObject({ ok: true, notifications: [] });
+  });
+
   it("refuses a Seat on hold while its Team Licence has an Open Refund Request", () => {
     const { purchase } = buyTeamLicence();
     db.insert(schema.refunds)
