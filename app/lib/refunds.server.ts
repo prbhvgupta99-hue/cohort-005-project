@@ -17,7 +17,6 @@ import {
   RefundStatus,
   UserRole,
 } from "~/db/schema";
-import { formatPrice } from "~/lib/utils";
 import {
   REFUND_COMPLETION_LIMIT,
   REFUND_WATCH_LIMIT_SECONDS,
@@ -350,8 +349,6 @@ export function getRefundOffer(
   };
 }
 
-export type Email = { to: string; subject: string; body: string };
-
 export type RaiseResult =
   | {
       ok: true;
@@ -608,7 +605,11 @@ export function listTeamLicences(db: Queryable, buyerId: number, now: Date) {
 
 // ─── Deciding a Refund Request ───
 
-export type DecisionResult = { ok: true; email: Email } | Failure;
+export type RefundDecision = "approved" | "declined";
+
+export type DecisionResult =
+  | { ok: true; notifications: Notification[] }
+  | Failure;
 
 function findOpenRefundRequest(
   tx: Queryable,
@@ -719,7 +720,16 @@ export function approveRefundRequest(
 
     return {
       ok: true,
-      email: buildDecisionEmail(tx, purchase, RefundStatus.Approved, note),
+      notifications: [
+        buildDecidedNotification(
+          tx,
+          purchase,
+          kindOf(seats),
+          "approved",
+          note,
+          platformAdminId
+        ),
+      ],
     };
   });
 }
@@ -762,27 +772,41 @@ export function declineRefundRequest(
 
     return {
       ok: true,
-      email: buildDecisionEmail(
-        tx,
-        found.purchase,
-        RefundStatus.Declined,
-        trimmedNote
-      ),
+      notifications: [
+        buildDecidedNotification(
+          tx,
+          found.purchase,
+          kindOf(getSeats(tx, found.purchase.id)),
+          "declined",
+          trimmedNote,
+          platformAdminId
+        ),
+      ],
     };
   });
 }
 
-/** The email the buyer gets once their Refund Request is decided. */
-function buildDecisionEmail(
+/**
+ * The Notification the buyer gets once their Refund Request is decided. Only
+ * the buyer hears: Students on a Team Licence's Claimed Seats are not told.
+ */
+function buildDecidedNotification(
   db: Queryable,
   purchase: Purchase,
-  decision: RefundStatus.Approved | RefundStatus.Declined,
-  note: string | null
-): Email {
+  kind: PurchaseKind,
+  decision: RefundDecision,
+  note: string | null,
+  platformAdminId: number
+): Notification {
   const buyer = db
     .select()
     .from(users)
     .where(eq(users.id, purchase.userId))
+    .get();
+  const platformAdmin = db
+    .select()
+    .from(users)
+    .where(eq(users.id, platformAdminId))
     .get();
   const course = db
     .select()
@@ -790,32 +814,22 @@ function buildDecisionEmail(
     .where(eq(courses.id, purchase.courseId))
     .get();
 
-  const courseTitle = course?.title ?? "your course";
-  const noteLines = note ? ["", note] : [];
-
-  const middle =
-    decision === RefundStatus.Approved
-      ? [
-          `We have approved your refund request for "${courseTitle}".`,
-          `${formatPrice(purchase.amountPaid)}, the full amount you paid, is on its way back to you.`,
-          ...noteLines,
-        ]
-      : [
-          `We have looked at your refund request for "${courseTitle}" and decided not to refund it.`,
-          ...noteLines,
-          "",
-          "You still have everything you bought. If something changes, you can raise a new refund request.",
-        ];
+  // The Purchase's foreign keys and the session guarantee these rows exist.
+  if (!buyer || !platformAdmin || !course) {
+    throw new Error(`Refund Request on Purchase ${purchase.id} is missing a row.`);
+  }
 
   return {
-    to: buyer?.email ?? "",
-    subject: `Refund ${decision} — ${courseTitle}`,
-    body: [
-      `Hi ${buyer?.name ?? "there"},`,
-      "",
-      ...middle,
-      "",
-      "— The Cadence team",
-    ].join("\n"),
+    workflow: "refund-request-decided",
+    recipient: { id: buyer.id, name: buyer.name, email: buyer.email },
+    actor: { id: platformAdmin.id, name: platformAdmin.name },
+    data: {
+      courseTitle: course.title,
+      purchaseKind: kind,
+      decision,
+      amount: purchase.amountPaid,
+      note,
+      url: kind === "team_licence" ? "/team" : `/courses/${course.slug}`,
+    },
   };
 }
