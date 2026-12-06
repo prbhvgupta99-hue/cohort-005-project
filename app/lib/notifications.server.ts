@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { APIError, Knock } from "@knocklabs/node";
-import type { PurchaseKind } from "~/lib/refunds.server";
+import type { PurchaseKind, RefundDecision } from "~/lib/refunds.server";
 
 // ─── Notifications ───
 // The only module that talks to Knock's server SDK (docs/adr/0013). Domain
@@ -32,6 +32,14 @@ type NotificationData = {
     courseTitle: string;
     purchaseKind: PurchaseKind;
     amount: number;
+    url: string;
+  };
+  "refund-request-decided": {
+    courseTitle: string;
+    purchaseKind: PurchaseKind;
+    decision: RefundDecision;
+    amount: number;
+    note: string | null;
     url: string;
   };
 };

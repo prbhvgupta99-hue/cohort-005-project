@@ -413,16 +413,73 @@ describe("approving a Refund Request", () => {
     });
   });
 
-  it("emails the buyer that the refund is on its way", () => {
+  it("tells the buyer, from the Platform Admin, that the refund is on its way", () => {
     const purchase = buyForSelf(base.user.id);
     const id = raise(purchase.id, base.user.id);
 
     const result = approveRefundRequest(db, id, platformAdmin.id, null, NOW);
 
     if (!result.ok) throw new Error(result.error);
-    expect(result.email.to).toBe("test@example.com");
-    expect(result.email.subject).toBe("Refund approved — Test Course");
-    expect(result.email.body).toContain("$79.00");
+    expect(result.notifications).toEqual([
+      {
+        workflow: "refund-request-decided",
+        recipient: {
+          id: base.user.id,
+          name: "Test User",
+          email: "test@example.com",
+        },
+        actor: { id: platformAdmin.id, name: "Pat Admin" },
+        data: {
+          courseTitle: "Test Course",
+          purchaseKind: "individual_purchase",
+          decision: "approved",
+          amount: 7900,
+          note: null,
+          url: "/courses/test-course",
+        },
+      },
+    ]);
+  });
+
+  it("passes the Platform Admin's note on to the buyer", () => {
+    const purchase = buyForSelf(base.user.id);
+    const id = raise(purchase.id, base.user.id);
+
+    const result = approveRefundRequest(
+      db,
+      id,
+      platformAdmin.id,
+      "Sorry it did not suit you.",
+      NOW
+    );
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.notifications).toMatchObject([
+      { data: { decision: "approved", note: "Sorry it did not suit you." } },
+    ]);
+  });
+
+  it("notifies only the Team Admin when a Team Licence is refunded", () => {
+    const priya = addLearner("Priya");
+    const { purchase } = buySeats(priya.id, 2);
+    const id = raise(purchase.id, priya.id);
+
+    const result = approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.notifications).toEqual([
+      expect.objectContaining({
+        workflow: "refund-request-decided",
+        recipient: { id: priya.id, name: "Priya", email: "priya@example.com" },
+        actor: { id: platformAdmin.id, name: "Pat Admin" },
+        data: expect.objectContaining({
+          purchaseKind: "team_licence",
+          decision: "approved",
+          amount: 15800,
+          url: "/team",
+        }),
+      }),
+    ]);
   });
 });
 
@@ -450,9 +507,47 @@ describe("declining a Refund Request", () => {
     );
 
     if (!result.ok) throw new Error(result.error);
-    expect(result.email.body).toContain("You finished the course.");
+    expect(result.notifications).toEqual([
+      {
+        workflow: "refund-request-decided",
+        recipient: {
+          id: base.user.id,
+          name: "Test User",
+          email: "test@example.com",
+        },
+        actor: { id: platformAdmin.id, name: "Pat Admin" },
+        data: {
+          courseTitle: "Test Course",
+          purchaseKind: "individual_purchase",
+          decision: "declined",
+          amount: 7900,
+          note: "You finished the course.",
+          url: "/courses/test-course",
+        },
+      },
+    ]);
     expect(isEnrolled(base.user.id)).toBe(true);
     expect(checkRefundRequest(db, purchase.id, base.user.id, NOW).ok).toBe(true);
+  });
+
+  it("notifies the Team Admin but not Students on Claimed Seats", () => {
+    const priya = addLearner("Priya");
+    const ben = addLearner("Ben");
+    const { purchase, seats } = buySeats(priya.id, 2);
+    const id = raise(purchase.id, priya.id);
+    // Seats are on hold while Open, but older data can still hold a claim.
+    claimSeat(seats[0].id, ben.id);
+
+    const result = declineRefundRequest(
+      db,
+      id,
+      platformAdmin.id,
+      "A Seat is in use.",
+      NOW
+    );
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.notifications.map((n) => n.recipient.id)).toEqual([priya.id]);
   });
 
   it("frees a Team Licence's Seats again", () => {

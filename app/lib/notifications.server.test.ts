@@ -68,6 +68,29 @@ describe("notify", () => {
     ]);
   });
 
+  it("drops a Notification about the recipient's own action", async () => {
+    const { sent, transport } = recordingTransport();
+    const ownDecision: Notification = {
+      workflow: "refund-request-decided",
+      recipient: { id: 9, name: "Pat", email: "pat@example.com" },
+      actor: { id: 9, name: "Pat" },
+      data: {
+        courseTitle: "Test Course",
+        purchaseKind: "individual_purchase",
+        decision: "approved",
+        amount: 7900,
+        note: null,
+        url: "/courses/test-course",
+      },
+    };
+
+    await notify([ownDecision, received], transport);
+
+    expect(sent.map((trigger) => trigger.workflow)).toEqual([
+      "refund-request-received",
+    ]);
+  });
+
   it("resolves and logs the workflow, recipient ids and error when the transport throws", async () => {
     const error = new Error("Knock is down");
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
