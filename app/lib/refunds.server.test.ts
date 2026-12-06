@@ -166,6 +166,63 @@ describe("raising a Refund Request", () => {
     expect(result).toMatchObject({ ok: true, kind: "individual_purchase" });
   });
 
+  it("tells the buyer their Refund Request on an Individual Purchase was received", () => {
+    const purchase = buyForSelf(base.user.id);
+
+    const result = raiseRefundRequest(db, purchase.id, base.user.id, "Nope.", NOW);
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.notifications).toEqual([
+      {
+        workflow: "refund-request-received",
+        recipient: {
+          id: base.user.id,
+          name: "Test User",
+          email: "test@example.com",
+        },
+        actor: { id: base.user.id, name: "Test User" },
+        data: {
+          courseTitle: "Test Course",
+          purchaseKind: "individual_purchase",
+          amount: 7900,
+          url: "/courses/test-course",
+        },
+      },
+    ]);
+  });
+
+  it("points the Team Admin's received Notification at the team page for a Team Licence", () => {
+    const { purchase } = buySeats(base.user.id, 3);
+
+    const result = raiseRefundRequest(db, purchase.id, base.user.id, "Nope.", NOW);
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.notifications).toMatchObject([
+      {
+        workflow: "refund-request-received",
+        recipient: { id: base.user.id },
+        data: {
+          purchaseKind: "team_licence",
+          amount: 23700,
+          url: "/team",
+        },
+      },
+    ]);
+  });
+
+  it("returns an error and no Notifications when the request is refused", () => {
+    const purchase = buyForSelf(base.user.id, 15);
+
+    const result = raiseRefundRequest(db, purchase.id, base.user.id, "Nope.", NOW);
+
+    expect(result).toEqual({
+      ok: false,
+      status: 403,
+      error: "The 14-day window has closed.",
+    });
+    expect(result).not.toHaveProperty("notifications");
+  });
+
   it("refuses anyone but the buyer", () => {
     const purchase = buyForSelf(base.user.id);
     const someoneElse = addLearner("Ben");
