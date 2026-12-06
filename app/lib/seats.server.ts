@@ -1,7 +1,18 @@
 import { and, eq } from "drizzle-orm";
 import { coupons, courses, enrollments, purchases, users } from "~/db/schema";
-import type { Notification } from "~/lib/notifications.server";
+import {
+  toActor,
+  toPerson,
+  type Notification,
+} from "~/lib/notifications.server";
 import { getSeatAvailability, type Db } from "~/lib/refunds.server";
+
+// ─── Seats ───
+// A Student claiming a Seat on a Team Licence, and the Notification that tells
+// the Team Licence's buyer. See GLOSSARY.md for the language.
+//
+// Every function takes the database first, so tests can hand in an in-memory
+// one. Uses positional parameters (project convention).
 
 export const SEAT_ON_HOLD =
   "This seat can't be claimed right now. Ask the person who shared it with you.";
@@ -27,19 +38,17 @@ export type ClaimSeatResult =
  */
 export function claimSeat(
   db: Db,
-  {
-    code,
-    studentId,
-    country,
-  }: { code: string; studentId: number; country: string }
+  code: string,
+  studentId: number,
+  country: string
 ): ClaimSeatResult {
   const seat = db.select().from(coupons).where(eq(coupons.code, code)).get();
   if (!seat) {
-    return { ok: false, error: "Coupon not found" };
+    return { ok: false, error: "Seat not found" };
   }
 
   if (seat.redeemedByUserId !== null) {
-    return { ok: false, error: "Coupon has already been redeemed" };
+    return { ok: false, error: "This Seat has already been claimed" };
   }
 
   const availability = getSeatAvailability(db, seat);
@@ -73,7 +82,7 @@ export function claimSeat(
     return {
       ok: false,
       error:
-        "This coupon can only be redeemed from the same country as the purchaser",
+        "This Seat can only be claimed from the same country as the purchaser",
     };
   }
 
@@ -94,28 +103,22 @@ export function claimSeat(
   return {
     ok: true,
     enrollment,
-    notifications: seatClaimedNotifications(db, {
-      buyerId: purchase?.userId,
-      teamLicencePurchaseId: seat.purchaseId,
+    notifications: seatClaimedNotifications(
+      db,
+      purchase?.userId,
+      seat.purchaseId,
       studentId,
-      courseId: seat.courseId,
-    }),
+      seat.courseId
+    ),
   };
 }
 
 function seatClaimedNotifications(
   db: Db,
-  {
-    buyerId,
-    teamLicencePurchaseId,
-    studentId,
-    courseId,
-  }: {
-    buyerId: number | undefined;
-    teamLicencePurchaseId: number;
-    studentId: number;
-    courseId: number;
-  }
+  buyerId: number | undefined,
+  teamLicencePurchaseId: number,
+  studentId: number,
+  courseId: number
 ): Notification[] {
   if (buyerId === undefined || buyerId === studentId) return [];
 
@@ -131,8 +134,8 @@ function seatClaimedNotifications(
   return [
     {
       workflow: "seat-claimed",
-      recipient: { id: buyer.id, name: buyer.name, email: buyer.email },
-      actor: { id: student.id, name: student.name },
+      recipient: toPerson(buyer),
+      actor: toActor(student),
       data: { courseTitle: course.title, teamLicencePurchaseId, url: "/team" },
     },
   ];

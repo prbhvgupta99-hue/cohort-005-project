@@ -123,11 +123,7 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   const userCountry = await resolveCountry(request);
-  const result = claimSeat(db, {
-    code,
-    studentId: currentUserId,
-    country: userCountry ?? "",
-  });
+  const result = claimSeat(db, code, currentUserId, userCountry ?? "");
 
   if (!result.ok) {
     return data({ error: result.error }, { status: 400 });

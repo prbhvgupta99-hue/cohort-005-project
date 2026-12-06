@@ -1,10 +1,13 @@
 import { eq } from "drizzle-orm";
 import { marked, type Token } from "marked";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import * as schema from "~/db/schema";
 import { comments, courses, lessons, modules, users } from "~/db/schema";
 import { MIN_COMMENT_LENGTH, MAX_COMMENT_LENGTH } from "~/lib/comments";
-import type { Notification } from "~/lib/notifications.server";
+import {
+  toActor,
+  toPerson,
+  type Notification,
+} from "~/lib/notifications.server";
+import type { Db } from "~/lib/refunds.server";
 
 // ─── Discussions ───
 // Comments on a lesson: Discussion Questions (top level) and Discussion
@@ -15,8 +18,6 @@ import type { Notification } from "~/lib/notifications.server";
 //
 // Validation failures throw a plain Error whose message is safe to show the
 // person who posted.
-
-export type Db = BetterSQLite3Database<typeof schema>;
 
 export function getCommentById(db: Db, commentId: number) {
   return db.select().from(comments).where(eq(comments.id, commentId)).get();
@@ -51,12 +52,8 @@ function assertValidBody(body: string) {
   return trimmed;
 }
 
-function getPerson(db: Db, userId: number) {
-  return db
-    .select({ id: users.id, name: users.name, email: users.email })
-    .from(users)
-    .where(eq(users.id, userId))
-    .get();
+function getUser(db: Db, userId: number) {
+  return db.select().from(users).where(eq(users.id, userId)).get();
 }
 
 /**
@@ -97,8 +94,8 @@ export function createComment(
     .get();
 
   const recipientId = parent ? parent.userId : course.instructorId;
-  const author = getPerson(db, authorId);
-  const recipient = getPerson(db, recipientId);
+  const author = getUser(db, authorId);
+  const recipient = getUser(db, recipientId);
   const notifications: Notification[] = [];
 
   if (author && recipient && recipient.id !== author.id) {
@@ -110,8 +107,8 @@ export function createComment(
     };
     notifications.push({
       workflow: parent ? "discussion-reply" : "new-discussion-question",
-      recipient,
-      actor: { id: author.id, name: author.name },
+      recipient: toPerson(recipient),
+      actor: toActor(author),
       data,
     });
   }

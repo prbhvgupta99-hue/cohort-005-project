@@ -23,38 +23,48 @@ export type EmailPreferenceRow = {
 const REFUND_LOCKED_REASON =
   "Always on: it is about your money, so we always email you.";
 
-const NEW_DISCUSSION_QUESTION: EmailPreferenceRow = {
-  workflow: "new-discussion-question",
-  label: "New Discussion Question on your lessons",
-  lockedReason: null,
+type EmailRowSettings = Omit<EmailPreferenceRow, "workflow"> & {
+  /** Only people with this role can get the Notification. */
+  onlyFor?: UserRole;
 };
 
-const DISCUSSION_REPLY: EmailPreferenceRow = {
-  workflow: "discussion-reply",
-  label: "Reply to your Discussion Question",
-  lockedReason: null,
-};
-
-const REFUND_ROWS: EmailPreferenceRow[] = [
-  {
-    workflow: "refund-request-received",
+/**
+ * One entry per workflow, so a new workflow is a type error until it is
+ * listed here. null means the workflow sends no email, so it has no row.
+ * Rows are shown in this order.
+ */
+const EMAIL_ROWS: Record<Workflow, EmailRowSettings | null> = {
+  "new-discussion-question": {
+    label: "New Discussion Question on your lessons",
+    lockedReason: null,
+    onlyFor: UserRole.Instructor,
+  },
+  "discussion-reply": {
+    label: "Reply to your Discussion Question",
+    lockedReason: null,
+  },
+  "refund-request-received": {
     label: "Refund Request received",
     lockedReason: REFUND_LOCKED_REASON,
   },
-  {
-    workflow: "refund-request-decided",
+  "refund-request-decided": {
     label: "Refund Request decided",
     lockedReason: REFUND_LOCKED_REASON,
   },
-];
+  "new-refund-request": null,
+  "seat-claimed": null,
+};
 
 /** The email rows that apply to Notifications a person with `role` can get. */
 export function emailPreferenceRowsFor(role: UserRole): EmailPreferenceRow[] {
-  return [
-    ...(role === UserRole.Instructor ? [NEW_DISCUSSION_QUESTION] : []),
-    DISCUSSION_REPLY,
-    ...REFUND_ROWS,
-  ];
+  return (Object.keys(EMAIL_ROWS) as Workflow[]).flatMap((workflow) => {
+    const settings = EMAIL_ROWS[workflow];
+    if (!settings) return [];
+    if (settings.onlyFor !== undefined && settings.onlyFor !== role) return [];
+    return [
+      { workflow, label: settings.label, lockedReason: settings.lockedReason },
+    ];
+  });
 }
 
 /**
